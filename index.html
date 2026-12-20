@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nagrywarka komend głosowych</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #14181f; color: #eef1f5;
+         min-height: 100vh; display: flex; justify-content: center; }
+  #app { width: 100%; max-width: 480px; padding: 18px 16px 40px; }
+  h1 { font-size: 22px; margin: 6px 0 12px; }
+  p, li { line-height: 1.45; color: #cfd6e0; }
+  ol { padding-left: 20px; }
+  input[type=text] { width: 100%; font-size: 18px; padding: 12px; border-radius: 10px;
+                     border: 1px solid #3a4352; background: #1d2330; color: #fff; }
+  button { font-size: 17px; padding: 14px 18px; border-radius: 12px; border: 0;
+           background: #2d3648; color: #fff; cursor: pointer; }
+  button.glowny { background: #2f7de1; width: 100%; margin-top: 14px; font-weight: 600; }
+  button:disabled { opacity: .4; }
+  .bar { height: 8px; background: #2a3140; border-radius: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: #46c37b; }
+  small { color: #8f9bad; }
+  .typ { margin-top: 18px; color: #8f9bad; font-size: 15px; }
+  .tekst { margin: 10px 0 8px; font-weight: 700; }
+  .tekst.komenda, .tekst.inne { font-size: 64px; text-align: center; padding: 26px 0; letter-spacing: 1px; }
+  .tekst.zdanie { font-size: 28px; text-align: center; padding: 22px 0; }
+  .tekst.mowa { font-size: 17px; font-weight: 400; line-height: 1.5; background: #1d2330;
+                padding: 14px; border-radius: 12px; }
+  .info { min-height: 48px; text-align: center; color: #cfd6e0; margin: 6px 0; }
+  .info.zle { color: #ffb454; }
+  .info.ok { color: #6ee29a; }
+  .meter { height: 10px; background: #2a3140; border-radius: 6px; overflow: hidden; margin: 8px 0 16px; }
+  .meter i { display: block; height: 100%; width: 0; background: #46c37b; transition: width .05s; }
+  .rec { width: 100%; height: 96px; font-size: 24px; font-weight: 700; background: #d6455d; border-radius: 18px; }
+  .rec.nagrywa { background: #8f1d33; }
+  .rzad { display: flex; gap: 10px; margin-top: 16px; }
+  .rzad button { flex: 1; }
+  button.dalej { background: #2f7de1; font-weight: 600; }
+  .rec.dalej { background: #2f7de1; }                  /* duzy niebieski DALEJ po nagraniu */
+  button.nagrywa { background: #8f1d33; }
+  a.glowny { display: block; box-sizing: border-box; text-align: center; color: #fff; text-decoration: none;
+             font-size: 17px; padding: 14px 18px; border-radius: 12px; }   /* link wygladajacy jak przycisk */
+  button.koniec { background: #2e7d4f; font-weight: 600; }   /* zielony: zakoncz i wyslij */
+  .blad { background: #4a2430; padding: 12px; border-radius: 10px; margin-top: 12px; }
+  .male { font-size: 14px; color: #8f9bad; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+// ============ CZYSTE FUNKCJE (testowane osobno) ============
+// ==CZYSTE==
+// Zamiana dzwieku z mikrofonu (np. 48000 Hz) na 16000 Hz - usrednianie probek.
+function na16k(x, sr) {
+  if (sr === 16000) return x;
+  const r = sr / 16000;
+  const n = Math.floor(x.length / r);
+  const y = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * r);
+    const b = Math.min(x.length, Math.max(a + 1, Math.floor((i + 1) * r)));
+    let s = 0;
+    for (let j = a; j < b; j++) s += x[j];
+    y[i] = s / (b - a);
+  }
+  return y;
+}
+
+// liczby ulamkowe -1..1 -> liczby calkowite 16-bitowe
+function doInt16(x) {
+  const y = new Int16Array(x.length);
+  for (let i = 0; i < x.length; i++) {
+    const v = Math.max(-1, Math.min(1, x[i]));
+    y[i] = Math.round(v * 32767);
+  }
+  return y;
+}
+
+function szczyt(int16) {
+  let m = 0;
+  for (let i = 0; i < int16.length; i++) m = Math.max(m, Math.abs(int16[i]));
+  return m / 32768;
+}
+
+// plik WAV: mono, 16 kHz, 16 bit
+function wav(int16) {
+  const buf = new ArrayBuffer(44 + int16.length * 2);
+  const v = new DataView(buf);
+  const s = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  s(0, "RIFF"); v.setUint32(4, 36 + int16.length * 2, true); s(8, "WAVE");
+  s(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  s(36, "data"); v.setUint32(40, int16.length * 2, true);
+  new Int16Array(buf, 44).set(int16);
+  return new Uint8Array(buf);
+}
+
+const TABELA_CRC = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(u) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < u.length; i++) c = TABELA_CRC[(c ^ u[i]) & 255] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+// ZIP bez kompresji. pliki = [{nazwa: "ala/follow_1.wav", dane: Uint8Array}]
+function zip(pliki) {
+  const enc = new TextEncoder();
+  const czesci = [], katalog = [];
+  let off = 0;
+  for (const p of pliki) {
+    const n = enc.encode(p.nazwa);
+    const crc = crc32(p.dane);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true);
+    h.setUint16(8, 0, true); h.setUint16(10, 0, true); h.setUint16(12, 0x21, true);
+    h.setUint32(14, crc, true); h.setUint32(18, p.dane.length, true); h.setUint32(22, p.dane.length, true);
+    h.setUint16(26, n.length, true); h.setUint16(28, 0, true);
+    czesci.push(new Uint8Array(h.buffer), n, p.dane);
+
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true);
+    c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, 0, true); c.setUint16(14, 0x21, true);
+    c.setUint32(16, crc, true); c.setUint32(20, p.dane.length, true); c.setUint32(24, p.dane.length, true);
+    c.setUint16(28, n.length, true); c.setUint16(30, 0, true); c.setUint16(32, 0, true);
+    c.setUint16(34, 0, true); c.setUint16(36, 0, true); c.setUint32(38, 0, true); c.setUint32(42, off, true);
+    katalog.push(new Uint8Array(c.buffer), n);
+    off += 30 + n.length + p.dane.length;
+  }
+  let rozmiarKat = 0;
+  for (const k of katalog) rozmiarKat += k.length;
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(4, 0, true); e.setUint16(6, 0, true);
+  e.setUint16(8, pliki.length, true); e.setUint16(10, pliki.length, true);
+  e.setUint32(12, rozmiarKat, true); e.setUint32(16, off, true); e.setUint16(20, 0, true);
+  const wszystko = [...czesci, ...katalog, new Uint8Array(e.buffer)];
+  let razem = 0;
+  for (const w of wszystko) razem += w.length;
+  const wynik = new Uint8Array(razem);
+  let poz = 0;
+  for (const w of wszystko) { wynik.set(w, poz); poz += w.length; }
+  return wynik;
+}
+// ==/CZYSTE==
+
+// ============ CO NAGRYWAMY ============
+const KOMENDY = ["follow", "stay", "fetch", "come", "give"];
+const POWTORZEN = 6;
+const WSKAZOWKI = ["normalnie", "głośno, jak do kogoś daleko", "cicho", "szybko, krótko",
+                   "z odległości wyciągniętej ręki", "wolno, wyraźnie"];
+// Inne slowa (NIE wpisuj tu wersji komend z akcentem, np. came, gave, calm, cam, gif, fellow).
+// KLUCZOWE: nagrywa kazdy - w testach naprawde dawaly alarm albo chronily przed nim.
+const KLUCZOWE = ["fat", "fast", "fact", "gift", "game", "camp", "common", "say", "catch", "stain"];
+// PULA: kazdy dostaje LOSOWYCH (8) slow z tej listy - podobne do komend i mogace pasc na zawodach.
+const LOSOWYCH = 8;
+const PULA = [
+  "hello", "allow", "below", "apollo", "fall", "slow",                     // jak follow
+  "station", "state", "stage", "steady", "stop", "stray", "stays",         // jak stay
+  "fix", "match", "fresh", "sketch", "fight", "french", "check",           // jak fetch
+  "camera", "cup", "some", "home", "comm", "done", "cut", "car",           // jak come
+  "get", "keep", "live", "leave", "five", "dig",                           // jak give
+  "yes", "no", "okay", "go", "wait", "here", "there", "help", "ready",     // z zawodow
+  "rock", "sample", "tool", "hammer", "rover", "copy", "roger", "battery", "signal"
+];
+// Losowanie zapamietane w telefonie, zeby po odswiezeniu strony slowa sie nie zmienialy.
+function losoweSlowa() {
+  try {
+    const zapisane = localStorage.getItem("nagrywarka_losowe");
+    if (zapisane) return JSON.parse(zapisane);
+  } catch (e) {}
+  const t = [...PULA];                       // uczciwe tasowanie (Fisher-Yates) - kazde slowo ma rowna szanse
+  for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; }
+  const wybrane = t.slice(0, LOSOWYCH);
+  try { localStorage.setItem("nagrywarka_losowe", JSON.stringify(wybrane)); } catch (e) {}
+  return wybrane;
+}
+const ZDANIA = [
+  "Come here and follow me",
+  "Please stay over there",
+  "Can you fetch the hammer",
+  "Give me a second",
+  "I will follow you to the rock",
+  "Stay calm and come back"
+];
+const MOWA_TEKST = "Last month I decided to leave my small desk at home and spend the mornings working " +
+  "from a cafe near the harbor. At first I worried that the noise would make it impossible to focus on my " +
+  "reports. Instead, the quiet hum of the coffee machine and the low conversations around me helped me stay " +
+  "awake. Every hour or so I would take a short walk along the water, then come back and give the next " +
+  "task my full attention. By the end of the week I had finished more than I usually do in two. " +
+  "(Możesz też po prostu swobodnie rozmawiać po angielsku z kimś obok albo opowiadać o czymkolwiek.)";
+
+const kroki = [];
+for (const k of KOMENDY)
+  for (let i = 1; i <= POWTORZEN; i++)
+    kroki.push({ typ: "komenda", plik: k + "_" + i, tekst: k, nr: i, sek: 2.5 });
+const PELNY = location.hash === "#pelny";
+// Strona z serwer_https.py (port 8443) umie wyslac ZIP prosto na komputer - bez pobierania w telefonie.
+const NA_KOMPUTER = location.port === "8443";
+// Zwykly link: komendy + kluczowe + losowe z puli. #pelny: komendy + kluczowe + cala pula + zdania + mowa.
+const INNE_SLOWA = [...KLUCZOWE, ...(PELNY ? PULA : losoweSlowa())];
+INNE_SLOWA.forEach(w => kroki.push({ typ: "inne", plik: w + "_1", tekst: w, nr: 1, sek: 2.5 }));
+if (PELNY) {
+  ZDANIA.forEach((t, i) => kroki.push({ typ: "zdanie", plik: "zdanie_" + (i + 1), tekst: t, nr: i + 1, sek: 4.5 }));
+  kroki.push({ typ: "mowa", plik: "mowa_1", tekst: MOWA_TEKST, nr: 1, sek: 60 });
+}
+addEventListener("hashchange", () => location.reload());
+
+// ============ ZAPIS W TELEFONIE (zeby odswiezenie strony nic nie psulo) ============
+function otworz() {
+  return new Promise((ok, err) => {
+    const r = indexedDB.open("nagrywarka", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("n");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => err(r.error);
+  });
+}
+async function zapisz(klucz, wartosc) {
+  try {
+    const d = await otworz();
+    await new Promise((ok, err) => {
+      const t = d.transaction("n", "readwrite");
+      t.objectStore("n").put(wartosc, klucz);
+      t.oncomplete = ok; t.onerror = () => err(t.error);
+    });
+    return true;
+  } catch (e) { return false; }   // bez zapisu tez dziala, tylko odswiezenie strony kasuje nagrania
+}
+async function wczytaj() {
+  try {
+    const d = await otworz();
+    return await new Promise((ok, err) => {
+      const o = {};
+      const c = d.transaction("n").objectStore("n").openCursor();
+      c.onsuccess = () => { const cur = c.result; if (cur) { o[cur.key] = cur.value; cur.continue(); } else ok(o); };
+      c.onerror = () => err(c.error);
+    });
+  } catch (e) { return {}; }
+}
+async function wyczyscWszystko() {
+  try {
+    const d = await otworz();
+    await new Promise((ok, err) => {
+      const t = d.transaction("n", "readwrite");
+      t.objectStore("n").clear();
+      try { localStorage.removeItem("nagrywarka_losowe"); } catch (e) {}   // nowa osoba = nowe losowanie
+      t.oncomplete = ok; t.onerror = () => err(t.error);
+    });
+  } catch (e) {}
+}
+
+// ============ STAN ============
+const app = document.getElementById("app");
+const nagrania = {};     // plik -> Int16Array
+let imie = "";
+let idx = 0;
+let ctx = null, strumien = null, proc = null;
+let nagrywam = false, bufory = [], stopTeraz = false, zajety = false;
+let poziom = 0, oczekujace = null;
+
+function zrobione() { return kroki.filter(k => nagrania[k.plik]).length; }
+function pierwszeBrakujace() { const i = kroki.findIndex(k => !nagrania[k.plik]); return i; }
+function czystaNazwa(t) { return (t || "").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) || "osoba"; }
+
+// ============ MIKROFON ============
+async function wlaczMikrofon() {
+  if (ctx) return;
+  strumien = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+  });
+  const AC = window.AudioContext || window.webkitAudioContext;
+  ctx = new AC();
+  const zrodlo = ctx.createMediaStreamSource(strumien);
+  proc = ctx.createScriptProcessor(4096, 1, 1);
+  proc.onaudioprocess = e => {
+    const d = e.inputBuffer.getChannelData(0);
+    let m = 0;
+    for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
+    poziom = m;
+    if (nagrywam) bufory.push(new Float32Array(d));
+  };
+  zrodlo.connect(proc);
+  proc.connect(ctx.destination);   // wyjscie zostaje ciche (nic do niego nie zapisujemy)
+  await ctx.resume();
+}
+
+function nagraj(krok, naPostep) {
+  return new Promise(ok => {
+    bufory = []; stopTeraz = false; nagrywam = true;
+    const t0 = performance.now();
+    const timer = setInterval(() => {
+      const s = (performance.now() - t0) / 1000;
+      naPostep(s);
+      if (s >= krok.sek || stopTeraz) {
+        clearInterval(timer);
+        nagrywam = false;
+        let dl = 0;
+        for (const b of bufory) dl += b.length;
+        const calosc = new Float32Array(dl);
+        let p = 0;
+        for (const b of bufory) { calosc.set(b, p); p += b.length; }
+        ok(na16k(calosc, ctx.sampleRate));
+      }
+    }, 50);
+  });
+}
+
+// ============ EKRANY ============
+function pokazStart(wznow) {
+  app.innerHTML = `
+    <h1>Nagrywarka komend głosowych</h1>
+    <p>Pomagasz testować rozpoznawanie komend głosowych. Nagrywanie zajmie około ${PELNY ? 12 : 3} minut.</p>
+    <ol>
+      <li>Usiądź w <b>cichym pokoju</b>, telefon trzymaj ok. 20 cm od ust.</li>
+      <li>Mów <b>swoim zwykłym głosem i akcentem</b> – nie poprawiaj wymowy.</li>
+      <li>Naciśnij czerwony przycisk i <b>po chwili</b> powiedz słowo.</li>
+      <li>Na końcu pobierz plik ZIP i wyślij go osobie, która poprosiła Cię o nagranie.</li>
+    </ol>
+    <p>${kroki.length} nagrań: ${PELNY ? `5 komend po ${POWTORZEN} razy, ${INNE_SLOWA.length} innych słów, ${ZDANIA.length} zdań i 1 dłuższa wypowiedź` : `5 komend po ${POWTORZEN} razy i ${INNE_SLOWA.length} innych słów`}.
+    Nagrania zostają tylko w Twoim telefonie, dopóki ich sam nie wyślesz.</p>
+    <p><b>Twoje imię</b> (bez polskich znaków, do nazwy pliku):</p>
+    <div id="bezpieczenstwo"></div>
+    <input type="text" id="imie" value="${imie}" autocapitalize="none" autocomplete="off" maxlength="20">
+    <button class="glowny" id="start">${wznow ? "Wznów nagrywanie (" + zrobione() + "/" + kroki.length + ")" : "Zacznij"}</button>
+    <div id="blad"></div>`;
+  document.getElementById("start").onclick = async () => {
+    imie = czystaNazwa(document.getElementById("imie").value);
+    zapisz("_imie", imie);
+    try {
+      await wlaczMikrofon();
+    } catch (e) {
+      document.getElementById("blad").innerHTML = '<div class="blad">' + opisBledu(e) +
+        '<br><small>Szczegóły: ' + (e && e.name ? e.name : "?") + " / " + (e && e.message ? e.message : "") +
+        " / adres: " + location.protocol + "//" + (location.host || "(plik)") + "</small></div>";
+      return;
+    }
+    const b = pierwszeBrakujace();
+    idx = b === -1 ? 0 : b;
+    if (b === -1) pokazKoniec(); else pokazKrok();
+  };
+}
+
+function opisBledu(e) {
+  const n = e && e.name;
+  if (!window.isSecureContext)
+    return "Przeglądarka blokuje mikrofon, bo strona nie jest otwarta bezpiecznie (https). Otwórz ją przez link zaczynający się od https://";
+  if (n === "NotAllowedError" || n === "SecurityError")
+    return "Brak zgody na mikrofon. Kliknij ikonę przy adresie strony (kłódka / ustawienia) → Mikrofon → Zezwól, odśwież stronę i naciśnij Zacznij. Sprawdź też, czy w ustawieniach telefonu przeglądarka ma dostęp do mikrofonu.";
+  if (n === "NotFoundError") return "Nie znaleziono mikrofonu w tym urządzeniu.";
+  if (n === "NotReadableError") return "Mikrofon jest zajęty przez inną aplikację (rozmowa, nagrywanie). Zamknij ją i spróbuj ponownie.";
+  return "Nie udało się włączyć mikrofonu.";
+}
+
+function etykieta(k) {
+  if (k.typ === "komenda") return `Komenda ${k.nr} z ${POWTORZEN} – powiedz: <b>${WSKAZOWKI[k.nr - 1]}</b>`;
+  if (k.typ === "inne") return `Inne słowo – po prostu je powiedz (${INNE_SLOWA.indexOf(k.tekst) + 1} z ${INNE_SLOWA.length})`;
+  if (k.typ === "zdanie") return `Zdanie ${k.nr} z ${ZDANIA.length} – przeczytaj całe`;
+  return "Dłuższa wypowiedź – czytaj tekst albo swobodnie rozmawiaj (do 60 s)";
+}
+
+function pokazKrok(komunikat, klasa) {
+  const k = kroki[idx];
+  const mamTo = !!nagrania[k.plik];
+  const ostatni = idx === kroki.length - 1;
+  const czekaPytanie = oczekujace && oczekujace.idx === idx;
+  const domyslny = mamTo ? "✓ To nagranie już jest. Możesz iść dalej albo nagrać jeszcze raz."
+                         : "Naciśnij przycisk i po chwili mów.";
+  app.innerHTML = `
+    <div class="bar"><i style="width:${100 * zrobione() / kroki.length}%"></i></div>
+    <small>${zrobione()} / ${kroki.length} nagranych</small>
+    <div class="typ">${etykieta(k)}</div>
+    <div class="tekst ${k.typ}">${k.tekst}</div>
+    <div class="info ${klasa || (mamTo ? "ok" : "")}" id="info">${komunikat || domyslny}</div>
+    <div class="meter"><i id="poziom"></i></div>
+    ${mamTo
+      ? `<button class="rec dalej" id="dalej">${ostatni ? "ZAKOŃCZ →" : "DALEJ →"}</button>`
+      : '<button class="rec" id="rec">● NAGRAJ</button>'}
+    ${czekaPytanie ? '<button id="zostaw" style="width:100%;margin-top:10px">Zostaw to nagranie mimo to</button>' : ""}
+    ${mamTo ? '<div class="rzad"><button id="rec">↻ Nagraj ponownie</button></div>' : ""}
+    <div class="rzad">
+      <button id="koniecBtn" class="koniec" ${zrobione() ? "" : "disabled"}>✓ Zakończ i wyślij</button>
+    </div>
+    <p class="male" style="text-align:center;margin-top:8px">Możesz skończyć w każdej chwili – wyślesz tyle, ile nagrasz.</p>`;
+  document.getElementById("rec").onclick = klikRec;
+  if (mamTo) document.getElementById("dalej").onclick = () => { oczekujace = null; if (ostatni) pokazKoniec(); else { idx++; pokazKrok(); } };
+  document.getElementById("koniecBtn").onclick = pokazKoniec;
+  const z = document.getElementById("zostaw");
+  if (z) z.onclick = () => zachowaj(k, oczekujace.dane, oczekujace.sz);
+}
+
+async function klikRec() {
+  const k = kroki[idx];
+  if (zajety) { if (k.typ === "mowa") stopTeraz = true; return; }
+  zajety = true; oczekujace = null;
+  const btn = document.getElementById("rec");
+  const info = document.getElementById("info");
+  for (const id of ["dalej", "koniecBtn", "zostaw"]) {
+    const e = document.getElementById(id); if (e) e.disabled = true;
+  }
+  try {
+    const tor = strumien && strumien.getAudioTracks()[0];
+    if (!ctx || !tor || tor.readyState === "ended") { ctx = null; await wlaczMikrofon(); }
+    else if (ctx.state !== "running") await ctx.resume();
+  } catch (e) {
+    zajety = false;
+    pokazKrok("⚠ Nie udało się włączyć mikrofonu. " + opisBledu(e), "zle");
+    return;
+  }
+  btn.classList.add("nagrywa");
+  btn.textContent = k.typ === "mowa" ? "■ ZAKOŃCZ" : "● NAGRYWAM…";
+  info.className = "info"; info.textContent = "Mów teraz";
+  const x = await nagraj(k, s => {
+    const el = document.getElementById("info");
+    if (el) el.textContent = "Mów teraz  (" + Math.max(0, k.sek - s).toFixed(1) + " s)";
+  });
+  zajety = false;
+  if (x.length < 1600 || szczyt(doInt16(x)) === 0) {
+    pokazKrok("⚠ Nie udało się nagrać – mikrofon nic nie przekazał. Naciśnij NAGRAJ jeszcze raz. " +
+              "Jeśli to się powtarza: odśwież stronę (nagrania zostaną).", "zle");
+    return;
+  }
+  let dane = doInt16(x);
+  if (k.typ !== "mowa") {                       // komendy, slowa i zdania maja stala dlugosc
+    const n = Math.round(k.sek * 16000);
+    const stala = new Int16Array(n);
+    stala.set(dane.subarray(0, n));
+    dane = stala;
+  }
+  const sz = szczyt(dane);
+  const proc = Math.round(sz * 100);
+  if (sz < 0.04) {
+    oczekujace = { idx, dane, sz };
+    pokazKrok("⚠ Za cicho (poziom " + proc + "%). Powiedz głośniej albo bliżej telefonu i nagraj ponownie.", "zle");
+  } else if (sz > 0.98) {
+    oczekujace = { idx, dane, sz };
+    pokazKrok("⚠ PRZESTEROWANE – za głośno (poziom " + proc + "%). Odsuń telefon albo mów ciszej i nagraj ponownie.", "zle");
+  } else {
+    zachowaj(k, dane, sz);
+  }
+}
+
+function zachowaj(k, dane, sz) {
+  nagrania[k.plik] = dane;
+  zapisz(k.plik, dane).then(ok => {
+    if (ok) return;
+    const el = document.getElementById("info");
+    if (el) el.textContent += " (Uwaga: telefon nie zapisał kopii – nie odświeżaj strony, dopóki nie pobierzesz ZIP.)";
+  });
+  oczekujace = null;
+  pokazKrok("✓ Zapisane. Poziom głośności " + Math.round(sz * 100) + "% – dobrze. Kliknij „Dalej”.", "ok");
+}
+
+function nastepny() {
+  const b = pierwszeBrakujace();
+  if (b === -1) { pokazKoniec(); return; }
+  idx = b; pokazKrok();
+}
+
+let adresZip = null;
+function pokazKoniec() {
+  const brak = kroki.filter(k => !nagrania[k.plik]);
+  // ZIP robimy od razu, a "Pobierz" to zwykly link z download - telefon pobiera go po bezposrednim nacisnieciu
+  const zipPlik = zrobZip();
+  if (adresZip) URL.revokeObjectURL(adresZip);
+  adresZip = URL.createObjectURL(zipPlik);
+  app.innerHTML = `
+    <h1>Dziękuję! 🎉</h1>
+    <p>Nagrano ${zrobione()} z ${kroki.length}. ${brak.length ? "Każde nagranie się przyda – jeśli chcesz, możesz jeszcze wrócić i nagrać resztę." : ""}</p>
+    ${NA_KOMPUTER ? '<button class="glowny" id="nakomp">Wyślij na komputer</button>' : ""}
+    <a class="glowny" id="pobierz" href="${adresZip}" download="${zipPlik.name}">1. Pobierz plik ZIP</a>
+    ${brak.length ? '<button class="glowny" id="wroc" style="background:#2d3648">Wróć do nagrywania</button>' : ""}
+    <div id="komunikat" class="info"></div>
+    <p><b>2. Wyślij plik</b> w Messengerze: otwórz rozmowę → <b>+</b> → ${IPHONE ? "<b>Pliki</b> → Pobrane" : "<b>Plik</b> (spinacz) → Pobrane"} → <code>nagrania_${czystaNazwa(imie)}.zip</code>.
+    Możesz też wysłać mailem.</p>
+    <p class="male">${IPHONE ? "Na iPhonie po kliknięciu „Pobierz” potwierdź pobieranie; plik będzie w aplikacji Pliki → Pobrane." : "Plik będzie w folderze Pobrane (Downloads)."}</p>
+    <p class="male"><button id="kasuj" style="font-size:14px;padding:8px 12px">Usuń moje nagrania z tej strony</button></p>`;
+  const wroc = document.getElementById("wroc");
+  if (wroc) wroc.onclick = nastepny;
+  document.getElementById("pobierz").addEventListener("click", () => {
+    document.getElementById("komunikat").innerHTML =
+      "Pobieranie: <b>" + zipPlik.name + "</b> – sprawdź folder Pobrane. Jeśli nic się nie pojawiło, naciśnij przycisk jeszcze raz.";
+  });
+  if (NA_KOMPUTER) document.getElementById("nakomp").onclick = async () => {
+    const kom = document.getElementById("komunikat");
+    kom.textContent = "Wysyłam…";
+    try {
+      const odp = await fetch("/wyslij", { method: "POST", body: zrobZip() });
+      kom.textContent = odp.ok ? "✓ " + await odp.text() : "Błąd wysyłania (" + odp.status + ")";
+    } catch (e) { kom.textContent = "Nie udało się połączyć z komputerem: " + e.message; }
+  };
+  document.getElementById("kasuj").onclick = async () => {
+    if (!confirm("Na pewno usunąć wszystkie nagrania z tej strony? Upewnij się, że plik ZIP został już wysłany.")) return;
+    await wyczyscWszystko();
+    location.reload();   // strona od nowa = nowa osoba dostaje nowe losowe slowa
+  };
+}
+
+function zrobZip() {
+  const kat = czystaNazwa(imie);
+  const pliki = [];
+  for (const k of kroki)
+    if (nagrania[k.plik]) pliki.push({ nazwa: kat + "/" + k.plik + ".wav", dane: wav(nagrania[k.plik]) });
+  let ustawienia = {};
+  try { ustawienia = strumien.getAudioTracks()[0].getSettings(); } catch (e) {}
+  const opis = [
+    "imie: " + kat,
+    "data: " + new Date().toISOString(),
+    "czestotliwosc_mikrofonu: " + (ctx ? ctx.sampleRate : "?"),
+    "ustawienia_mikrofonu: " + JSON.stringify(ustawienia),
+    "przegladarka: " + navigator.userAgent,
+    "nagranych: " + pliki.length + "/" + kroki.length
+  ].join("\n") + "\n";
+  pliki.push({ nazwa: kat + "/info.txt", dane: new TextEncoder().encode(opis) });
+  return new File([zip(pliki)], "nagrania_" + kat + ".zip", { type: "application/zip" });
+}
+
+// pasek poziomu glosu
+(function odswiez() {
+  const el = document.getElementById("poziom");
+  if (el) el.style.width = Math.min(100, Math.round(poziom * 160)) + "%";
+  requestAnimationFrame(odswiez);
+})();
+
+// ============ START STRONY ============
+// Link otwarty z Messengera/Facebooka/Instagrama otwiera sie w ich wbudowanej przegladarce,
+// ktora czesto blokuje mikrofon i pobieranie plikow. Wtedy prosimy o otwarcie w Chrome/Safari.
+const WBUDOWANA = /FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|Snapchat|TikTok|musical_ly|Line\//i.test(navigator.userAgent);
+const IPHONE = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+function pokazWbudowana() {
+  app.innerHTML = `
+    <h1>Otwórz w przeglądarce</h1>
+    <div class="blad">Ten link otworzył się w aplikacji (np. Messenger), która nie pozwala nagrywać ani zapisać pliku.</div>
+    <ol>
+      ${IPHONE
+        ? "<li>Naciśnij <b>⋯</b> albo ikonę kompasu na dole/górze ekranu.</li><li>Wybierz <b>Otwórz w Safari</b>.</li>"
+        : "<li>Naciśnij <b>⋮</b> w prawym górnym rogu.</li><li>Wybierz <b>Otwórz w Chrome</b> (albo „Otwórz w przeglądarce”).</li>"}
+    </ol>
+    <p>Albo skopiuj link i wklej go w Chrome / Safari:</p>
+    <button class="glowny" id="kopiuj">Kopiuj link</button>
+    <div id="komunikat" class="info"></div>
+    <p class="male"><button id="mimo" style="font-size:14px;padding:8px 12px">Spróbuj mimo to tutaj</button></p>`;
+  document.getElementById("kopiuj").onclick = async () => {
+    const kom = document.getElementById("komunikat");
+    try { await navigator.clipboard.writeText(location.href); kom.textContent = "✓ Skopiowano. Wklej w Chrome / Safari."; }
+    catch (e) { kom.textContent = "Przytrzymaj palcem adres: " + location.href; }
+  };
+  document.getElementById("mimo").onclick = () => pokazStart(zrobione() > 0);
+}
+(async () => {
+  const stare = await wczytaj();
+  for (const k of kroki) if (stare[k.plik] instanceof Int16Array) nagrania[k.plik] = stare[k.plik];
+  if (typeof stare._imie === "string") imie = stare._imie;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    app.innerHTML = '<h1>Mikrofon niedostępny</h1><div class="blad">Przeglądarka nie udostępnia mikrofonu tej stronie. Najczęstsza przyczyna: strona otwarta jako plik lub przez zwykłe http. Otwórz ją przez link zaczynający się od https:// w Chrome (Android) albo Safari (iPhone). Adres teraz: ' + location.protocol + "//" + (location.host || "(plik)") + '</div>';
+    return;
+  }
+  if (WBUDOWANA) { pokazWbudowana(); return; }
+  pokazStart(zrobione() > 0);
+  if (!window.isSecureContext)
+    document.getElementById("bezpieczenstwo").innerHTML =
+      '<div class="blad">Uwaga: ta strona nie jest otwarta przez https, więc przeglądarka zablokuje mikrofon. ' +
+      'Poproś o link zaczynający się od https://</div>';
+})();
+</script>
+</body>
+</html>
