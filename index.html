@@ -24,6 +24,9 @@
   .typ { margin-top: 18px; color: #8f9bad; font-size: 15px; }
   .tekst { margin: 10px 0 8px; font-weight: 700; }
   .tekst.komenda, .tekst.inne { font-size: 64px; text-align: center; padding: 26px 0; letter-spacing: 1px; }
+  .runda { background: #ffd54a; color: #14181f; border-radius: 14px; padding: 12px; text-align: center;
+           font-size: 18px; font-weight: 600; }
+  .runda b { display: block; font-size: 30px; line-height: 1.2; margin-top: 4px; }
   .tekst.zdanie { font-size: 28px; text-align: center; padding: 22px 0; }
   .tekst.mowa { font-size: 17px; font-weight: 400; line-height: 1.5; background: #1d2330;
                 padding: 14px; border-radius: 12px; }
@@ -157,7 +160,7 @@ function zip(pliki) {
 const KOMENDY = ["follow", "stay", "fetch", "come", "give"];
 const POWTORZEN = 6;
 const WSKAZOWKI = ["normalnie", "głośno, jak do kogoś daleko", "cicho", "szybko, krótko",
-                   "z odległości wyciągniętej ręki", "wolno, wyraźnie"];
+                   "normalnie", "wolno, wyraźnie"];
 // Inne slowa (NIE wpisuj tu wersji komend z akcentem, np. came, gave, calm, cam, gif, fellow).
 // KLUCZOWE: nagrywa kazdy - w testach naprawde dawaly alarm albo chronily przed nim.
 const KLUCZOWE = ["fat", "fast", "fact", "gift", "game", "camp", "common", "say", "catch", "stain"];
@@ -192,17 +195,31 @@ const ZDANIA = [
   "I will follow you to the rock",
   "Stay calm and come back"
 ];
-const MOWA_TEKST = "Last month I decided to leave my small desk at home and spend the mornings working " +
-  "from a cafe near the harbor. At first I worried that the noise would make it impossible to focus on my " +
-  "reports. Instead, the quiet hum of the coffee machine and the low conversations around me helped me stay " +
-  "awake. Every hour or so I would take a short walk along the water, then come back and give the next " +
-  "task my full attention. By the end of the week I had finished more than I usually do in two. " +
+const MOWA_TEKST = "Every morning I follow the same path to the lab. I usually stay there until noon, and " +
+  "sometimes a friend asks me to fetch some tools from the storage room. After lunch we come back and give " +
+  "each other a short report. It is not very exciting, but I like the quiet, the smell of coffee and the " +
+  "sound of the wind outside the window. In the evening I walk home slowly and think about what to do " +
+  "tomorrow. On weekends everything is different. I wake up late, make a big breakfast and call my family. " +
+  "If the weather is nice, we drive to a small lake, sit on the grass and talk about nothing important. " +
+  "My brother always brings too much food, and his dog tries to steal it when nobody is looking. " +
   "(Możesz też po prostu swobodnie rozmawiać po angielsku z kimś obok albo opowiadać o czymkolwiek.)";
 
 const kroki = [];
-for (const k of KOMENDY)
-  for (let i = 1; i <= POWTORZEN; i++)
-    kroki.push({ typ: "komenda", plik: k + "_" + i, tekst: k, nr: i, sek: 2.5 });
+// Runda = jeden styl i wszystkie komendy w losowej kolejnosci (zapamietanej w telefonie).
+function kolejnoscRundy(nr) {
+  const klucz = "nagrywarka_runda" + nr;
+  try { const z = localStorage.getItem(klucz); if (z) return JSON.parse(z); } catch (e) {}
+  const t = [...KOMENDY];
+  for (let i = t.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [t[i], t[j]] = [t[j], t[i]]; }
+  try { localStorage.setItem(klucz, JSON.stringify(t)); } catch (e) {}
+  return t;
+}
+for (let nr = 1; nr <= POWTORZEN; nr++) {
+  const slowa = kolejnoscRundy(nr);
+  // ta sama komenda nie moze wypasc dwa razy pod rzad na styku rund
+  if (kroki.length && kroki[kroki.length - 1].tekst === slowa[0]) [slowa[0], slowa[1]] = [slowa[1], slowa[0]];
+  for (const k of slowa) kroki.push({ typ: "komenda", plik: k + "_" + nr, tekst: k, nr: nr, sek: 2.5 });
+}
 const PELNY = location.hash === "#pelny";
 // Strona z serwer_https.py (port 8443) umie wyslac ZIP prosto na komputer - bez pobierania w telefonie.
 const NA_KOMPUTER = location.port === "8443";
@@ -211,8 +228,9 @@ const INNE_SLOWA = [...KLUCZOWE, ...(PELNY ? PULA : losoweSlowa())];
 INNE_SLOWA.forEach(w => kroki.push({ typ: "inne", plik: w + "_1", tekst: w, nr: 1, sek: 2.5 }));
 if (PELNY) {
   ZDANIA.forEach((t, i) => kroki.push({ typ: "zdanie", plik: "zdanie_" + (i + 1), tekst: t, nr: i + 1, sek: 4.5 }));
-  kroki.push({ typ: "mowa", plik: "mowa_1", tekst: MOWA_TEKST, nr: 1, sek: 60 });
 }
+// swobodna rozmowa: 30 s (w #pelny 60 s)
+kroki.push({ typ: "mowa", plik: "mowa_1", tekst: MOWA_TEKST, nr: 1, sek: PELNY ? 60 : 30 });
 addEventListener("hashchange", () => location.reload());
 
 // ============ ZAPIS W TELEFONIE (zeby odswiezenie strony nic nie psulo) ============
@@ -252,7 +270,7 @@ async function wyczyscWszystko() {
     await new Promise((ok, err) => {
       const t = d.transaction("n", "readwrite");
       t.objectStore("n").clear();
-      try { localStorage.removeItem("nagrywarka_losowe"); } catch (e) {}   // nowa osoba = nowe losowanie
+      try { localStorage.removeItem("nagrywarka_losowe"); for (let nr = 1; nr <= POWTORZEN; nr++) localStorage.removeItem("nagrywarka_runda" + nr); } catch (e) {}   // nowa osoba = nowe losowanie
       t.oncomplete = ok; t.onerror = () => err(t.error);
     });
   } catch (e) {}
@@ -315,23 +333,30 @@ function nagraj(krok, naPostep) {
 }
 
 // ============ EKRANY ============
+async function odPoczatku() {
+  if (!confirm("Czy na pewno zacząć od początku? Wszystkie dotychczasowe nagrania (" + zrobione() + ") zostaną USUNIĘTE i nie da się ich odzyskać.")) return;
+  await wyczyscWszystko();
+  location.reload();
+}
 function pokazStart(wznow) {
   app.innerHTML = `
     <h1>Nagrywarka komend głosowych</h1>
-    <p>Pomagasz testować rozpoznawanie komend głosowych. Nagrywanie zajmie około ${PELNY ? 12 : 6} minut.</p>
+    <p>Pomagasz testować rozpoznawanie komend głosowych. Nagrywanie zajmie około ${PELNY ? 12 : 5} minut.</p>
     <ol>
       <li>Usiądź w <b>cichym pokoju</b>, telefon trzymaj ok. 20 cm od ust.</li>
       <li>Mów <b>swoim zwykłym głosem i akcentem</b> – nie poprawiaj wymowy.</li>
       <li>Naciśnij czerwony przycisk i <b>po chwili</b> powiedz słowo.</li>
       <li>Na końcu pobierz plik ZIP i wyślij go osobie, która poprosiła Cię o nagranie.</li>
     </ol>
-    <p>${kroki.length} nagrań: ${PELNY ? `5 komend po ${POWTORZEN} razy, ${INNE_SLOWA.length} innych słów, ${ZDANIA.length} zdań i 1 dłuższa wypowiedź` : `5 komend po ${POWTORZEN} razy i ${INNE_SLOWA.length} innych słów`}.
+    <p>${kroki.length} nagrań: ${PELNY ? `5 komend po ${POWTORZEN} razy, ${INNE_SLOWA.length} innych słów, ${ZDANIA.length} zdań i 1 dłuższa wypowiedź` : `5 komend po ${POWTORZEN} razy i ${INNE_SLOWA.length} innych słów i 30 sekund swobodnej rozmowy`}.
     Nagrania zostają tylko w Twoim telefonie, dopóki ich sam nie wyślesz.</p>
     <p><b>Twoje imię</b> (bez polskich znaków, do nazwy pliku):</p>
     <div id="bezpieczenstwo"></div>
     <input type="text" id="imie" value="${imie}" autocapitalize="none" autocomplete="off" maxlength="20">
     <button class="glowny" id="start">${wznow ? "Wznów nagrywanie (" + zrobione() + "/" + kroki.length + ")" : "Zacznij"}</button>
-    <div id="blad"></div>`;
+    <div id="blad"></div>
+    ${zrobione() ? '<p class="male" style="text-align:center"><button id="odnowa" style="font-size:14px;padding:8px 12px">↺ Zacznij wszystko od początku</button></p>' : ""}`;
+  if (zrobione()) document.getElementById("odnowa").onclick = odPoczatku;
   document.getElementById("start").onclick = async () => {
     imie = czystaNazwa(document.getElementById("imie").value);
     zapisz("_imie", imie);
@@ -361,10 +386,10 @@ function opisBledu(e) {
 }
 
 function etykieta(k) {
-  if (k.typ === "komenda") return `Komenda ${k.nr} z ${POWTORZEN} – powiedz: <b>${WSKAZOWKI[k.nr - 1]}</b>`;
+  if (k.typ === "komenda") return `<div class="runda">Runda ${k.nr} z ${POWTORZEN}<b>powiedz: ${WSKAZOWKI[k.nr - 1]}</b></div>`;
   if (k.typ === "inne") return `Inne słowo – po prostu je powiedz (${INNE_SLOWA.indexOf(k.tekst) + 1} z ${INNE_SLOWA.length})`;
   if (k.typ === "zdanie") return `Zdanie ${k.nr} z ${ZDANIA.length} – przeczytaj całe`;
-  return "Dłuższa wypowiedź – czytaj tekst albo swobodnie rozmawiaj (do 60 s)";
+  return `Dłuższa wypowiedź – czytaj tekst albo swobodnie rozmawiaj (do ${k.sek} s)`;
 }
 
 function pokazKrok(komunikat, klasa) {
@@ -389,7 +414,9 @@ function pokazKrok(komunikat, klasa) {
     <div class="rzad">
       <button id="koniecBtn" class="koniec" ${zrobione() ? "" : "disabled"}>✓ Zakończ i wyślij</button>
     </div>
-    <p class="male" style="text-align:center;margin-top:8px">Możesz skończyć w każdej chwili – wyślesz tyle, ile nagrasz.</p>`;
+    <p class="male" style="text-align:center;margin-top:8px">Możesz skończyć w każdej chwili – wyślesz tyle, ile nagrasz.</p>
+    ${zrobione() ? '<p class="male" style="text-align:center"><button id="odnowa" style="font-size:14px;padding:8px 12px">↺ Zacznij wszystko od początku</button></p>' : ""}`;
+  if (zrobione()) document.getElementById("odnowa").onclick = odPoczatku;
   document.getElementById("rec").onclick = klikRec;
   if (mamTo) document.getElementById("dalej").onclick = () => { oczekujace = null; if (ostatni) pokazKoniec(); else { idx++; pokazKrok(); } };
   document.getElementById("koniecBtn").onclick = pokazKoniec;
@@ -403,7 +430,7 @@ async function klikRec() {
   zajety = true; oczekujace = null;
   const btn = document.getElementById("rec");
   const info = document.getElementById("info");
-  for (const id of ["dalej", "koniecBtn", "zostaw"]) {
+  for (const id of ["dalej", "koniecBtn", "zostaw", "odnowa"]) {
     const e = document.getElementById(id); if (e) e.disabled = true;
   }
   try {
