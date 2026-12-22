@@ -338,25 +338,28 @@ async function odPoczatku() {
   await wyczyscWszystko();
   location.reload();
 }
-// ============ RODO: UZUPELNIJ TE TRZY LINIE PRZED WGRANIEM NA STRONE ============
+// ============ RODO: UZUPELNIJ TE DWIE LINIE PRZED WGRANIEM NA STRONE ============
 const ADMIN = "Alicja Baberowska";
 const KONTAKT = "a0l2q21@gmail.com";
-const USUNIECIE = "31.12.2027";
-const ZGODA_KLUCZ = "zgoda_rodo_v5";          // zmiana tresci informacji => zmien numer, ludzie zgodza sie ponownie
-const BRAK_DANYCH = [ADMIN, KONTAKT, USUNIECIE].some(t => t.includes("[UZUPEŁNIJ"));
+const ZGODA_KLUCZ = "zgoda_rodo_v6";          // zmiana tresci informacji => zmien numer, ludzie zgodza sie ponownie
+const BRAK_DANYCH = [ADMIN, KONTAKT].some(t => t.includes("[UZUPEŁNIJ"));
 function dataZgody() { try { return localStorage.getItem(ZGODA_KLUCZ) || ""; } catch (e) { return ""; } }
 const tekstRodo = () => `
   <div style="background:#1a2230;border-radius:10px;padding:14px 16px;margin:14px 0;font-size:14px;line-height:1.5">
     <b style="font-size:16px">Klauzula informacyjna i zgoda na przetwarzanie danych osobowych</b>
     ${BRAK_DANYCH ? '<div class="blad">Dane administratora nie są uzupełnione w pliku strony.</div>' : ""}
+    <p style="margin:10px 0 0"><b>W skrócie:</b> ${ADMIN} (kontakt: ${KONTAKT}) zbiera nagrania Twojego głosu, imię lub pseudonim, datę nagrania i częstotliwość próbkowania, żeby testować i trenować rozpoznawanie komend głosowych. Nagrania nie będą publikowane, ale wytrenowany na nich model może zostać udostępniony publicznie i zostaje także po usunięciu nagrań. Udział jest dobrowolny, a w każdej chwili możesz poprosić o usunięcie nagrań. Osoby niepełnoletnie potrzebują zgody rodzica lub opiekuna.</p>
+    <details style="margin-top:10px">
+    <summary style="cursor:pointer;padding:8px 0;text-decoration:underline">Pełna treść klauzuli (rozwiń / zwiń)</summary>
     <p style="margin:10px 0 0"><b>1. Administrator danych.</b> Administratorem Twoich danych osobowych jest ${ADMIN}. Kontakt w sprawach dotyczących danych: ${KONTAKT}.</p>
     <p style="margin:8px 0 0"><b>2. Cele i podstawa prawna.</b> Dane są przetwarzane w celu (a) testowania systemu rozpoznawania komend głosowych oraz (b) trenowania i ulepszania modelu rozpoznawania mowy. Podstawą przetwarzania jest Twoja zgoda (art. 6 ust. 1 lit. a RODO).</p>
-    <p style="margin:8px 0 0"><b>3. Zakres danych.</b> Nagrania Twojego głosu, imię lub pseudonim podane przez Ciebie, data nagrania oraz częstotliwość próbkowania mikrofonu. Nie zbieramy identyfikatorów urządzenia ani informacji o modelu telefonu czy przeglądarce.</p>
+    <p style="margin:8px 0 0"><b>3. Zakres danych.</b> Nagrania Twojego głosu, imię lub pseudonim podane przez Ciebie, data nagrania oraz częstotliwość próbkowania mikrofonu.</p>
     <p style="margin:8px 0 0"><b>4. Sposób zbierania i odbiorcy.</b> Nagrania są zapisywane wyłącznie w pamięci Twojego telefonu i nie są wysyłane przez tę stronę na żaden serwer. Przekazujesz je administratorowi samodzielnie, wysyłając plik ZIP. Dostęp do nagrań mają administrator oraz osoby współpracujące przy projekcie. Nagrania nie będą publikowane ani udostępniane podmiotom zewnętrznym.</p>
-    <p style="margin:8px 0 0"><b>5. Okres przechowywania.</b> Nagrania będą przechowywane do ${USUNIECIE}, a następnie trwale usunięte.</p>
-    <p style="margin:8px 0 0"><b>6. Model wytrenowany na nagraniach.</b> Model powstały w wyniku trenowania może być używany przez administratora oraz współpracujące z nim zespoły lub koła naukowe, a także może zostać udostępniony publicznie, może też być przechowywany po upływie okresu z pkt 5. Same nagrania nie będą publikowane. Usunięcie nagrań ani cofnięcie zgody nie powoduje usunięcia modelu już wytrenowanego.</p>
+    <p style="margin:8px 0 0"><b>5. Okres przechowywania.</b> Nagrania będą przechowywane tak długo, jak są potrzebne do testowania i ulepszania rozpoznawania komend głosowych, nie dłużej niż do cofnięcia Twojej zgody. W każdej chwili możesz poprosić o usunięcie nagrań, pisząc na adres z pkt 1.</p>
+    <p style="margin:8px 0 0"><b>6. Model wytrenowany na nagraniach.</b> Model powstały w wyniku trenowania może być używany przez administratora oraz współpracujące z nim zespoły lub koła naukowe, a także może zostać udostępniony publicznie, może też być przechowywany także po usunięciu nagrań. Same nagrania nie będą publikowane. Usunięcie nagrań ani cofnięcie zgody nie powoduje usunięcia modelu już wytrenowanego.</p>
     <p style="margin:8px 0 0"><b>7. Twoje prawa.</b> Przysługuje Ci prawo dostępu do danych, ich sprostowania, usunięcia nagrań, ograniczenia przetwarzania, przenoszenia danych oraz sprzeciwu. Zgodę możesz <b>cofnąć w dowolnym momencie</b>, kontaktując się z administratorem; cofnięcie zgody nie wpływa na zgodność z prawem przetwarzania dokonanego przed jej cofnięciem. Masz prawo wniesienia skargi do Prezesa Urzędu Ochrony Danych Osobowych.</p>
     <p style="margin:8px 0 0"><b>8. Dobrowolność.</b> Podanie danych i udział są całkowicie dobrowolne, a ich niepodanie nie niesie żadnych konsekwencji. Dane nie są wykorzystywane do zautomatyzowanego podejmowania decyzji ani profilowania. Osoby niepełnoletnie potrzebują zgody rodzica lub opiekuna prawnego.</p>
+    </details>
     <label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:15px">
       <input type="checkbox" id="zgoda" style="width:22px;height:22px;flex:none;margin-top:2px" ${dataZgody() ? "checked" : ""}>
       <span>Zapoznałam/em się z powyższą informacją i <b>dobrowolnie wyrażam zgodę</b> na przetwarzanie moich danych osobowych (nagrań głosu i danych wymienionych w pkt 3) w opisanych celach.</span>
