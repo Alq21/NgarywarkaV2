@@ -338,6 +338,31 @@ async function odPoczatku() {
   await wyczyscWszystko();
   location.reload();
 }
+// ============ RODO: UZUPELNIJ TE TRZY LINIE PRZED WGRANIEM NA STRONE ============
+const ADMIN = "Alicja Baberowska";
+const KONTAKT = "a0l2q21@gmail.com";
+const USUNIECIE = "31.12.2027";
+const ZGODA_KLUCZ = "zgoda_rodo_v5";          // zmiana tresci informacji => zmien numer, ludzie zgodza sie ponownie
+const BRAK_DANYCH = [ADMIN, KONTAKT, USUNIECIE].some(t => t.includes("[UZUPEŁNIJ"));
+function dataZgody() { try { return localStorage.getItem(ZGODA_KLUCZ) || ""; } catch (e) { return ""; } }
+const tekstRodo = () => `
+  <div style="background:#1a2230;border-radius:10px;padding:14px 16px;margin:14px 0;font-size:14px;line-height:1.5">
+    <b style="font-size:16px">Klauzula informacyjna i zgoda na przetwarzanie danych osobowych</b>
+    ${BRAK_DANYCH ? '<div class="blad">Dane administratora nie są uzupełnione w pliku strony.</div>' : ""}
+    <p style="margin:10px 0 0"><b>1. Administrator danych.</b> Administratorem Twoich danych osobowych jest ${ADMIN}. Kontakt w sprawach dotyczących danych: ${KONTAKT}.</p>
+    <p style="margin:8px 0 0"><b>2. Cele i podstawa prawna.</b> Dane są przetwarzane w celu (a) testowania systemu rozpoznawania komend głosowych oraz (b) trenowania i ulepszania modelu rozpoznawania mowy. Podstawą przetwarzania jest Twoja zgoda (art. 6 ust. 1 lit. a RODO).</p>
+    <p style="margin:8px 0 0"><b>3. Zakres danych.</b> Nagrania Twojego głosu, imię lub pseudonim podane przez Ciebie, data nagrania oraz częstotliwość próbkowania mikrofonu. Nie zbieramy identyfikatorów urządzenia ani informacji o modelu telefonu czy przeglądarce.</p>
+    <p style="margin:8px 0 0"><b>4. Sposób zbierania i odbiorcy.</b> Nagrania są zapisywane wyłącznie w pamięci Twojego telefonu i nie są wysyłane przez tę stronę na żaden serwer. Przekazujesz je administratorowi samodzielnie, wysyłając plik ZIP. Dostęp do nagrań mają administrator oraz osoby współpracujące przy projekcie. Nagrania nie będą publikowane ani udostępniane podmiotom zewnętrznym.</p>
+    <p style="margin:8px 0 0"><b>5. Okres przechowywania.</b> Nagrania będą przechowywane do ${USUNIECIE}, a następnie trwale usunięte.</p>
+    <p style="margin:8px 0 0"><b>6. Model wytrenowany na nagraniach.</b> Model powstały w wyniku trenowania może być używany przez administratora oraz współpracujące z nim zespoły lub koła naukowe, a także może zostać udostępniony publicznie, może też być przechowywany po upływie okresu z pkt 5. Same nagrania nie będą publikowane. Usunięcie nagrań ani cofnięcie zgody nie powoduje usunięcia modelu już wytrenowanego.</p>
+    <p style="margin:8px 0 0"><b>7. Twoje prawa.</b> Przysługuje Ci prawo dostępu do danych, ich sprostowania, usunięcia nagrań, ograniczenia przetwarzania, przenoszenia danych oraz sprzeciwu. Zgodę możesz <b>cofnąć w dowolnym momencie</b>, kontaktując się z administratorem; cofnięcie zgody nie wpływa na zgodność z prawem przetwarzania dokonanego przed jej cofnięciem. Masz prawo wniesienia skargi do Prezesa Urzędu Ochrony Danych Osobowych.</p>
+    <p style="margin:8px 0 0"><b>8. Dobrowolność.</b> Podanie danych i udział są całkowicie dobrowolne, a ich niepodanie nie niesie żadnych konsekwencji. Dane nie są wykorzystywane do zautomatyzowanego podejmowania decyzji ani profilowania. Osoby niepełnoletnie potrzebują zgody rodzica lub opiekuna prawnego.</p>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:15px">
+      <input type="checkbox" id="zgoda" style="width:22px;height:22px;flex:none;margin-top:2px" ${dataZgody() ? "checked" : ""}>
+      <span>Zapoznałam/em się z powyższą informacją i <b>dobrowolnie wyrażam zgodę</b> na przetwarzanie moich danych osobowych (nagrań głosu i danych wymienionych w pkt 3) w opisanych celach.</span>
+    </label>
+  </div>`;
+
 function pokazStart(wznow) {
   app.innerHTML = `
     <h1>Nagrywarka komend głosowych</h1>
@@ -350,14 +375,18 @@ function pokazStart(wznow) {
     </ol>
     <p>${kroki.length} nagrań: ${PELNY ? `5 komend po ${POWTORZEN} razy, ${INNE_SLOWA.length} innych słów, ${ZDANIA.length} zdań i 1 dłuższa wypowiedź` : `5 komend po ${POWTORZEN} razy i ${INNE_SLOWA.length} innych słów i 30 sekund swobodnej rozmowy`}.
     Nagrania zostają tylko w Twoim telefonie, dopóki ich sam nie wyślesz.</p>
-    <p><b>Twoje imię</b> (bez polskich znaków, do nazwy pliku):</p>
+    ${tekstRodo()}
+    <p><b>Twoje imię lub pseudonim</b> (bez polskich znaków, do nazwy pliku):</p>
     <div id="bezpieczenstwo"></div>
     <input type="text" id="imie" value="${imie}" autocapitalize="none" autocomplete="off" maxlength="20">
-    <button class="glowny" id="start">${wznow ? "Wznów nagrywanie (" + zrobione() + "/" + kroki.length + ")" : "Zacznij"}</button>
+    <button class="glowny" id="start" ${dataZgody() ? "" : "disabled"}>${wznow ? "Wznów nagrywanie (" + zrobione() + "/" + kroki.length + ")" : "Zacznij"}</button>
     <div id="blad"></div>
     ${zrobione() ? '<p class="male" style="text-align:center"><button id="odnowa" style="font-size:14px;padding:8px 12px">↺ Zacznij wszystko od początku</button></p>' : ""}`;
   if (zrobione()) document.getElementById("odnowa").onclick = odPoczatku;
+  document.getElementById("zgoda").onchange = e => { document.getElementById("start").disabled = !e.target.checked; };
   document.getElementById("start").onclick = async () => {
+    if (!document.getElementById("zgoda").checked) return;
+    try { if (!dataZgody()) localStorage.setItem(ZGODA_KLUCZ, new Date().toISOString()); } catch (e) {}
     imie = czystaNazwa(document.getElementById("imie").value);
     zapisz("_imie", imie);
     try {
@@ -509,6 +538,7 @@ function pokazKoniec() {
     <p><b>2. Wyślij plik</b> w Messengerze: otwórz rozmowę → <b>+</b> → ${IPHONE ? "<b>Pliki</b> → Pobrane" : "<b>Plik</b> (spinacz) → Pobrane"} → <code>nagrania_${czystaNazwa(imie)}.zip</code>.
     Możesz też wysłać mailem.</p>
     <p class="male">${IPHONE ? "Na iPhonie po kliknięciu „Pobierz” potwierdź pobieranie; plik będzie w aplikacji Pliki → Pobrane." : "Plik będzie w folderze Pobrane (Downloads)."}</p>
+    <p class="male">Wysyłając ten plik, przekazujesz swoje nagrania administratorowi (${ADMIN}). Prośby o usunięcie nagrań: ${KONTAKT}.</p>
     <p class="male"><button id="kasuj" style="font-size:14px;padding:8px 12px">Usuń moje nagrania z tej strony</button></p>`;
   const wroc = document.getElementById("wroc");
   if (wroc) wroc.onclick = nastepny;
@@ -542,8 +572,7 @@ function zrobZip() {
     "imie: " + kat,
     "data: " + new Date().toISOString(),
     "czestotliwosc_mikrofonu: " + (ctx ? ctx.sampleRate : "?"),
-    "ustawienia_mikrofonu: " + JSON.stringify(ustawienia),
-    "przegladarka: " + navigator.userAgent,
+    "zgoda_rodo: " + (dataZgody() || "brak") + " (" + ZGODA_KLUCZ + ")",
     "nagranych: " + pliki.length + "/" + kroki.length
   ].join("\n") + "\n";
   pliki.push({ nazwa: kat + "/info.txt", dane: new TextEncoder().encode(opis) });
