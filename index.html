@@ -47,6 +47,8 @@
   button.koniec { background: #2e7d4f; font-weight: 600; }   /* zielony: zakoncz i wyslij */
   .blad { background: #4a2430; padding: 12px; border-radius: 10px; margin-top: 12px; }
   .male { font-size: 14px; color: #8f9bad; margin-top: 18px; }
+  a.glowny#pobierz { background: #ffd54a; color: #14181f; font-size: 24px; font-weight: 800; padding: 26px 18px;
+                     margin: 20px 0; border: 3px solid #fff; box-shadow: 0 0 0 4px #ffd54a66; }
 </style>
 </head>
 <body>
@@ -356,7 +358,7 @@ const tekstRodo = () => `
     <p style="margin:8px 0 0"><b>3. Zakres danych.</b> Nagrania Twojego głosu, imię lub pseudonim podane przez Ciebie, data nagrania oraz częstotliwość próbkowania mikrofonu.</p>
     <p style="margin:8px 0 0"><b>4. Sposób zbierania i odbiorcy.</b> Nagrania są zapisywane wyłącznie w pamięci Twojego telefonu i nie są wysyłane przez tę stronę na żaden serwer. Przekazujesz je administratorowi samodzielnie, wysyłając plik ZIP. Dostęp do nagrań mają administrator oraz osoby współpracujące przy projekcie. Nagrania nie będą publikowane ani udostępniane podmiotom zewnętrznym.</p>
     <p style="margin:8px 0 0"><b>5. Okres przechowywania.</b> Nagrania będą przechowywane tak długo, jak są potrzebne do testowania i ulepszania rozpoznawania komend głosowych, nie dłużej niż do cofnięcia Twojej zgody. W każdej chwili możesz poprosić o usunięcie nagrań, pisząc na adres z pkt 1.</p>
-    <p style="margin:8px 0 0"><b>6. Model wytrenowany na nagraniach.</b> Model powstały w wyniku trenowania może być używany przez administratora oraz współpracujące z nim zespoły lub koła naukowe, a także może zostać udostępniony publicznie, może też być przechowywany także po usunięciu nagrań. Same nagrania nie będą publikowane. Usunięcie nagrań ani cofnięcie zgody nie powoduje usunięcia modelu już wytrenowanego.</p>
+    <p style="margin:8px 0 0"><b>6. Model wytrenowany na nagraniach.</b> Model powstały w wyniku trenowania może być używany przez administratora oraz współpracujące z nim zespoły lub koła naukowe, a także może zostać udostępniony publicznie, może też być przechowywany po usunięciu nagrań. Same nagrania nie będą publikowane. Usunięcie nagrań ani cofnięcie zgody nie powoduje usunięcia modelu już wytrenowanego.</p>
     <p style="margin:8px 0 0"><b>7. Twoje prawa.</b> Przysługuje Ci prawo dostępu do danych, ich sprostowania, usunięcia nagrań, ograniczenia przetwarzania, przenoszenia danych oraz sprzeciwu. Zgodę możesz <b>cofnąć w dowolnym momencie</b>, kontaktując się z administratorem; cofnięcie zgody nie wpływa na zgodność z prawem przetwarzania dokonanego przed jej cofnięciem. Masz prawo wniesienia skargi do Prezesa Urzędu Ochrony Danych Osobowych.</p>
     <p style="margin:8px 0 0"><b>8. Dobrowolność.</b> Podanie danych i udział są całkowicie dobrowolne, a ich niepodanie nie niesie żadnych konsekwencji. Dane nie są wykorzystywane do zautomatyzowanego podejmowania decyzji ani profilowania. Osoby niepełnoletnie potrzebują zgody rodzica lub opiekuna prawnego.</p>
     </details>
@@ -365,6 +367,14 @@ const tekstRodo = () => `
       <span>Zapoznałam/em się z powyższą informacją i <b>dobrowolnie wyrażam zgodę</b> na przetwarzanie moich danych osobowych (nagrań głosu i danych wymienionych w pkt 3) w opisanych celach.</span>
     </label>
   </div>`;
+
+// pelna tresc klauzuli jako zwykly tekst - trafia do info.txt razem z numerem wersji
+function tekstKlauzuli() {
+  const d = document.createElement("div");
+  d.innerHTML = tekstRodo();
+  return [...d.querySelectorAll("div > b, p, label span")]
+    .map(e => e.textContent.replace(/\s+/g, " ").trim()).join("\n");
+}
 
 function pokazStart(wznow) {
   app.innerHTML = `
@@ -535,7 +545,7 @@ function pokazKoniec() {
     <h1>Dziękuję! 🎉</h1>
     <p>Nagrano ${zrobione()} z ${kroki.length}. ${brak.length ? "Każde nagranie się przyda – jeśli chcesz, możesz jeszcze wrócić i nagrać resztę." : ""}</p>
     ${NA_KOMPUTER ? '<button class="glowny" id="nakomp">Wyślij na komputer</button>' : ""}
-    <a class="glowny" id="pobierz" href="${adresZip}" download="${zipPlik.name}">1. Pobierz plik ZIP</a>
+    <a class="glowny" id="pobierz" href="${adresZip}" download="${zipPlik.name}">⬇ 1. POBIERZ PLIK ZIP</a>
     ${brak.length ? '<button class="glowny" id="wroc" style="background:#2d3648">Wróć do nagrywania</button>' : ""}
     <div id="komunikat" class="info"></div>
     <p><b>2. Wyślij plik</b> w Messengerze: otwórz rozmowę → <b>+</b> → ${IPHONE ? "<b>Pliki</b> → Pobrane" : "<b>Plik</b> (spinacz) → Pobrane"} → <code>nagrania_${czystaNazwa(imie)}.zip</code>.
@@ -577,7 +587,7 @@ function zrobZip() {
     "czestotliwosc_mikrofonu: " + (ctx ? ctx.sampleRate : "?"),
     "zgoda_rodo: " + (dataZgody() || "brak") + " (" + ZGODA_KLUCZ + ")",
     "nagranych: " + pliki.length + "/" + kroki.length
-  ].join("\n") + "\n";
+  ].join("\n") + "\n\n--- TRESC ZAAKCEPTOWANEJ KLAUZULI (wersja " + ZGODA_KLUCZ + ") ---\n" + tekstKlauzuli() + "\n";
   pliki.push({ nazwa: kat + "/info.txt", dane: new TextEncoder().encode(opis) });
   return new File([zip(pliki)], "nagrania_" + kat + ".zip", { type: "application/zip" });
 }
